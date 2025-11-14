@@ -59,8 +59,70 @@ const Queries = () => {
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Error submitting query');
     } finally {
-      setLoading(false);
+        setLoading(false);
     }
+  };
+
+  // UPDATED: Function to render rich text responses with markdown parsing
+  const renderRichText = (text) => {
+    if (!text) return null;
+
+    let processedText = text;
+
+    // 1. Replace image placeholder first
+    // In a real application, you'd have the image URL from your backend
+    processedText = processedText.replace(/`<img>`/g, '<p class="image-placeholder">[Image]</p>');
+
+    // 2. Process markdown for bold text: **text** -> <strong>text</strong>
+    processedText = processedText.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+
+    const lines = processedText.split('\n');
+    const elements = [];
+    let inList = false;
+    let listItems = [];
+
+    lines.forEach((line, index) => {
+      // Handle horizontal rule
+      if (line.trim() === '---') {
+        if (inList) { // Close previous list if any
+          elements.push(<ul key={`ul-${elements.length}`}>{listItems}</ul>);
+          listItems = [];
+          inList = false;
+        }
+        elements.push(<hr key={`hr-${elements.length}`} style={{ margin: '1.5rem 0', borderColor: '#e0e0e0' }} />);
+      } 
+      // Handle bullet points (* or -)
+      else if (line.match(/^[\*\-]\s/)) {
+        const content = line.replace(/^[\*\-]\s/, '').trim();
+        listItems.push(<li key={`li-${elements.length}-${listItems.length}`} dangerouslySetInnerHTML={{ __html: content }} />);
+        inList = true;
+      } 
+      // Handle numbered lists (1. or 2.)
+      else if (line.match(/^\d+\.\s/)) {
+          const content = line.replace(/^\d+\.\s/, '').trim();
+          listItems.push(<li key={`li-${elements.length}-${listItems.length}`} dangerouslySetInnerHTML={{ __html: content }} />);
+          inList = true; // Treat numbered lists similarly for now, but could be <ol>
+      }
+      else {
+        if (inList) { // Close previous list
+          elements.push(<ul key={`ul-${elements.length}`}>{listItems}</ul>);
+          listItems = [];
+          inList = false;
+        }
+        // Handle paragraphs, including potential remaining bold/image tags
+        const content = line.trim();
+        if (content) {
+            elements.push(<p key={`p-${elements.length}`} style={{ marginBottom: '0.5rem', lineHeight: 1.6 }} dangerouslySetInnerHTML={{ __html: content }} />);
+        }
+      }
+    });
+
+    // Close any open list at the end
+    if (inList) {
+      elements.push(<ul key={`ul-final`}>{listItems}</ul>);
+    }
+
+    return elements;
   };
 
   if (!user) {
@@ -199,14 +261,16 @@ const Queries = () => {
                   {query.ai_response && (
                     <div style={{ marginBottom: '1.5rem', padding: '1rem', background: 'rgba(67, 160, 71, 0.05)', borderRadius: '12px', borderLeft: '4px solid #43a047' }}>
                       <strong style={{ color: '#43a047' }}>{language === 'en' ? 'AI Response:' : 'AI प्रतिक्रिया:'}</strong>
-                      <p style={{ marginTop: '0.5rem', color: '#424242', lineHeight: 1.6 }}>{query.ai_response}</p>
+                      {/* Render AI response using the new function */}
+                      {renderRichText(query.ai_response)}
                     </div>
                   )}
 
                   {query.specialist_response && (
                     <div style={{ padding: '1rem', background: 'rgba(33, 150, 243, 0.05)', borderRadius: '12px', borderLeft: '4px solid #2196f3' }}>
                       <strong style={{ color: '#2196f3' }}>{language === 'en' ? 'Specialist Review:' : 'विशेषज्ञ समीक्षा:'}</strong>
-                      <p style={{ marginTop: '0.5rem', color: '#424242', lineHeight: 1.6 }}>{query.specialist_response}</p>
+                      {/* You can also apply renderRichText to specialist responses if they follow similar formatting */}
+                      {renderRichText(query.specialist_response)}
                       {query.reviewed_by && (
                         <p style={{ marginTop: '0.75rem', fontSize: '0.875rem', color: '#757575' }}>
                           {language === 'en' ? 'Reviewed by:' : 'समीक्षाकर्ता:'} <strong>{query.reviewed_by}</strong>
