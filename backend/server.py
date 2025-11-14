@@ -10,31 +10,8 @@ from typing import List, Optional
 import uuid
 from datetime import datetime, timezone
 import bcrypt
-
-# LLM integration: try to import real integration, otherwise provide lightweight fallback stubs
-try:
-    from emergentintegrations.llm.chat import LlmChat, UserMessage
-except Exception:
-    # If the external package is not available (e.g. in dev or CI), use simple stubs
-    # Install the real package in production (pip install emergentintegrations) to enable AI features.
-    class UserMessage:
-        def __init__(self, text: str):
-            self.text = text
-
-    class LlmChat:
-        def __init__(self, api_key: str = None, session_id: str = None, system_message: str = None):
-            self.api_key = api_key
-            self.session_id = session_id
-            self.system_message = system_message
-
-        def with_model(self, provider: str, model: str):
-            # keep chaining behavior consistent with the real client
-            return self
-
-        async def send_message(self, user_message: UserMessage):
-            # return a simple fallback message; this keeps the application functional
-            return "AI service temporarily unavailable. A specialist will review your query soon."
-
+from openai import AsyncOpenAI, OpenAI
+from google import genai
 import base64
 
 ROOT_DIR = Path(__file__).parent
@@ -350,19 +327,17 @@ async def get_health_education(language: str = "en", category: str = ""):
 @api_router.post("/queries", response_model=Query)
 async def create_query(query_data: QueryCreate):
     query_obj = Query(**query_data.model_dump())
-    
-    # Get AI response using Gemini
+
     try:
-        api_key = os.environ.get('EMERGENT_LLM_KEY')
-        chat = LlmChat(
-            api_key=api_key,
-            session_id=query_obj.id,
-            system_message="You are a helpful pharmacist assistant. Provide accurate, helpful information about medicines, health queries, and general health advice. Always recommend consulting a licensed pharmacist or doctor for serious medical concerns."
-        ).with_model("gemini", "gemini-2.5-pro")
+        api_keys = os.environ.get('GEMINI_API_KEY')
+        aiclient = genai.Client(api_key=api_keys)
+
+        response = aiclient.models.generate_content(
+            model="gemini-2.5-flash",
+            contents="You are a helpful pharmacist assistant. Provide accurate, helpful information about medicines, health queries, and general health advice. Always recommend consulting a licensed pharmacist or doctor for serious medical concerns. Don't panic the user so much and give a short concise answer. at end also give the answer in nepali language.give answer to this query: " + query_data.query_text,
+        )
         
-        user_message = UserMessage(text=query_data.query_text)
-        ai_response = await chat.send_message(user_message)
-        
+        ai_response = response.text
         query_obj.ai_response = ai_response
         query_obj.status = "ai_responded"
     except Exception as e:
